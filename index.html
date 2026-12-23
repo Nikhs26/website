@@ -320,6 +320,40 @@
     .reveal { opacity: 1; transform: none; }
   }
 
+  /* Playground */
+  .play-hint { color: var(--muted); margin: -28px 0 36px; font-size: 1.05rem; }
+  .stage {
+    position: relative; height: 540px; border-radius: 32px; overflow: hidden;
+    background: radial-gradient(var(--border) 1px, transparent 1px) 0 0 / 24px 24px, var(--surface);
+    border: 1px solid var(--border); touch-action: none; user-select: none; -webkit-user-select: none;
+  }
+  .stage::after {
+    content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 90px; z-index: 0; pointer-events: none;
+    background: linear-gradient(transparent, color-mix(in srgb, var(--accent) 12%, transparent));
+    border-top: 1px solid var(--border);
+  }
+  .pcard {
+    position: absolute; left: 0; top: 0; z-index: 1; width: 180px; height: 118px; border-radius: 18px;
+    padding: 16px 18px; display: flex; flex-direction: column; justify-content: space-between;
+    background: linear-gradient(145deg, color-mix(in srgb, var(--accent) 22%, var(--surface-strong)), var(--surface-strong));
+    border: 1px solid var(--border); box-shadow: 0 14px 30px -12px rgba(0,0,0,0.4);
+    cursor: grab; touch-action: none; will-change: transform;
+  }
+  .pcard.tone-2 { background: linear-gradient(145deg, color-mix(in srgb, var(--accent-2) 22%, var(--surface-strong)), var(--surface-strong)); }
+  .pcard.tone-3 { background: linear-gradient(145deg, color-mix(in srgb, var(--accent-3) 24%, var(--surface-strong)), var(--surface-strong)); }
+  .pcard:active { cursor: grabbing; }
+  .pcard .k { font-size: 0.65rem; letter-spacing: 0.14em; text-transform: uppercase; color: var(--accent-2); font-weight: 600; }
+  .pcard .v { font-family: var(--serif); font-size: 1.35rem; font-weight: 700; line-height: 1.05; }
+  .pcard .t { font-size: 0.78rem; color: var(--muted); line-height: 1.35; }
+  .play-controls { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 26px; }
+  button.btn { cursor: pointer; font: inherit; }
+  .btn[hidden] { display: none; }
+  @media (max-width: 640px) {
+    .stage { height: 470px; }
+    .pcard { width: 150px; height: 104px; padding: 12px 14px; }
+    .pcard .v { font-size: 1.15rem; }
+  }
+
   /* Responsive */
   @media (max-width: 960px) {
     .hero-grid, .summary-wrap { grid-template-columns: 1fr; gap: 40px; }
@@ -356,6 +390,7 @@
       <a href="#experience">Experience</a>
       <a href="#skills">Skills</a>
       <a href="#education">Credentials</a>
+      <a href="#play">Play</a>
       <a href="#contact">Contact</a>
     </div>
   </div>
@@ -563,6 +598,29 @@
   </div>
 </section>
 
+<section id="play">
+  <div class="container">
+    <div class="eyebrow reveal">Playground</div>
+    <h2 class="reveal">Toss the highlights around.</h2>
+    <p class="play-hint reveal">Drag a card, flick it, or shake it. Everything falls, bounces, and stacks.</p>
+    <div class="stage" id="stage" aria-label="Interactive card pile">
+      <div class="pcard tone-1"><span class="k">Impact</span><span class="v">25%</span><span class="t">Licensing costs cut by migrating MuleSoft to Spring Boot</span></div>
+      <div class="pcard tone-2"><span class="k">Scale</span><span class="v">50+</span><span class="t">Production microservices moved to Dynatrace observability</span></div>
+      <div class="pcard tone-3"><span class="k">Reach</span><span class="v">4 regions</span><span class="t">Frankfurt, Ireland, North Virginia and Ohio on AWS</span></div>
+      <div class="pcard tone-1"><span class="k">Messaging</span><span class="v">Kafka</span><span class="t">Event-driven design across payment services</span></div>
+      <div class="pcard tone-2"><span class="k">Security</span><span class="v">Zero downtime</span><span class="t">SSL rotations with SonarQube and Checkmarx gates</span></div>
+      <div class="pcard tone-3"><span class="k">Award</span><span class="v">Team award</span><span class="t">Team of the Month at 10times Online</span></div>
+      <div class="pcard tone-1"><span class="k">Cloud</span><span class="v">AWS</span><span class="t">ECS Fargate, API Gateway, VPC, IAM, Secrets Manager</span></div>
+      <div class="pcard tone-2"><span class="k">Payments</span><span class="v">Orchestration</span><span class="t">Fault-tolerant Oracle polling and receiver routing</span></div>
+    </div>
+    <div class="play-controls reveal">
+      <button class="btn btn-primary" id="shakeBtn" type="button">Shake it</button>
+      <button class="btn" id="resetBtn" type="button">Reset pile</button>
+      <button class="btn" id="motionBtn" type="button" hidden>Enable device shake</button>
+    </div>
+  </div>
+</section>
+
 <section id="contact" class="contact">
   <div class="container">
     <div class="contact-card reveal">
@@ -614,6 +672,213 @@
     });
   }, { threshold: 0.5 });
   counters.forEach((el) => countObserver.observe(el));
+</script>
+<script>
+(function(){
+  const stage = document.getElementById('stage');
+  if (!stage) return;
+  const cards = [...stage.querySelectorAll('.pcard')].map(el => ({
+    el, w:0, h:0, hw:0, hh:0, x:0, y:0, vx:0, vy:0, a:0, av:0,
+    restA: (Math.random() - 0.5) * 0.16, dragging: false, grounded: false, grab: null, samples: []
+  }));
+  const G = 2400, WALL_E = 0.35, FLOOR_E = 0.3, CARD_E = 0.1, MAX_V = 2600;
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  let zTop = 10, running = false, inited = false, last = 0, rafId = 0;
+  const bounds = () => ({ W: stage.clientWidth, H: stage.clientHeight });
+  const local = e => { const r = stage.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+
+  function init(){
+    cards.forEach(c => { c.w = c.el.offsetWidth; c.h = c.el.offsetHeight; c.hw = c.w / 2; c.hh = c.h / 2; });
+    const { W } = bounds();
+    cards.forEach((c, i) => {
+      c.x = c.hw + Math.random() * Math.max(1, W - c.w);
+      c.y = -c.hh - 60 - i * 70 - Math.random() * 120;
+      c.vx = (Math.random() - 0.5) * 160; c.vy = 0;
+      c.a = (Math.random() - 0.5) * 0.5; c.av = (Math.random() - 0.5) * 2;
+      c.grounded = false;
+    });
+    inited = true;
+    wake();
+  }
+
+  function collide(a, b){
+    if (a.dragging && b.dragging) return;
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const ox = a.hw + b.hw - Math.abs(dx);
+    const oy = a.hh + b.hh - Math.abs(dy);
+    if (ox <= 0 || oy <= 0) return;
+    const ma = a.dragging ? 0 : 1, mb = b.dragging ? 0 : 1, tot = ma + mb;
+    let nx = 0, ny = 0, pen;
+    if (ox < oy){ nx = dx < 0 ? -1 : 1; pen = ox; }
+    else { ny = dy < 0 ? -1 : 1; pen = oy; }
+    const pa = pen * ma / tot, pb = pen * mb / tot;
+    a.x -= nx * pa; a.y -= ny * pa;
+    b.x += nx * pb; b.y += ny * pb;
+    const rvx = b.vx - a.vx, rvy = b.vy - a.vy;
+    const vn = rvx * nx + rvy * ny;
+    if (vn < 0){
+      const j = -(1 + CARD_E) * vn / tot;
+      a.vx -= j * ma * nx; a.vy -= j * ma * ny;
+      b.vx += j * mb * nx; b.vy += j * mb * ny;
+    }
+    const tx = -ny, ty = nx;
+    const vt = rvx * tx + rvy * ty;
+    const f = vt * 0.12 / tot;
+    a.vx += f * ma * tx; a.vy += f * ma * ty;
+    b.vx -= f * mb * tx; b.vy -= f * mb * ty;
+    if (ny === 1) a.grounded = true;
+    if (ny === -1) b.grounded = true;
+  }
+
+  function step(dt){
+    const { W, H } = bounds();
+    for (const c of cards){
+      c.grounded = false;
+      if (c.dragging) continue;
+      c.vy += G * dt;
+      c.x += c.vx * dt; c.y += c.vy * dt;
+      c.a += c.av * dt;
+      c.av *= Math.pow(0.03, dt);
+      if (c.x - c.hw < 0){ c.x = c.hw; c.vx = Math.abs(c.vx) * WALL_E; c.av += c.vy * 0.0008; }
+      if (c.x + c.hw > W){ c.x = W - c.hw; c.vx = -Math.abs(c.vx) * WALL_E; c.av -= c.vy * 0.0008; }
+      if (c.y + c.hh > H){
+        c.y = H - c.hh;
+        if (c.vy > 0) c.vy = c.vy < 120 ? 0 : -c.vy * FLOOR_E;
+        c.grounded = true;
+        c.vx *= Math.pow(0.02, dt);
+        c.av *= Math.pow(0.2, dt);
+      }
+      c.vx = clamp(c.vx, -MAX_V, MAX_V);
+      c.vy = clamp(c.vy, -MAX_V, MAX_V);
+    }
+    for (let it = 0; it < 4; it++){
+      for (let i = 0; i < cards.length; i++)
+        for (let j = i + 1; j < cards.length; j++) collide(cards[i], cards[j]);
+    }
+    for (const c of cards){
+      if (c.dragging || !c.grounded) continue;
+      if (Math.abs(c.vy) < 10) c.vy = 0;
+      if (Math.abs(c.vx) < 10) c.vx = 0;
+      c.a += (c.restA - c.a) * (1 - Math.pow(0.001, dt));
+      if (Math.abs(c.av) < 0.05) c.av = 0;
+    }
+  }
+
+  function render(){
+    for (const c of cards)
+      c.el.style.transform = `translate3d(${(c.x - c.hw).toFixed(2)}px, ${(c.y - c.hh).toFixed(2)}px, 0) rotate(${c.a.toFixed(4)}rad)`;
+  }
+
+  function busy(){
+    return cards.some(c => c.dragging || Math.abs(c.vx) > 5 || Math.abs(c.vy) > 5 ||
+      Math.abs(c.av) > 0.03 || (c.grounded && Math.abs(c.a - c.restA) > 0.002));
+  }
+
+  function frame(t){
+    rafId = 0;
+    if (!running) return;
+    const dt = Math.min((t - last) / 1000, 1 / 30);
+    last = t;
+    step(dt);
+    render();
+    if (busy()) schedule(); else running = false;
+  }
+  function schedule(){ if (!rafId) rafId = requestAnimationFrame(frame); }
+  function wake(){ running = true; last = performance.now(); schedule(); }
+
+  cards.forEach(c => {
+    c.el.addEventListener('pointerdown', e => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      e.preventDefault();
+      const p = local(e);
+      c.dragging = true;
+      c.grab = { dx: p.x - c.x, dy: p.y - c.y };
+      c.vx = c.vy = c.av = 0;
+      c.samples = [{ x: c.x, y: c.y, t: performance.now() }];
+      c.el.setPointerCapture(e.pointerId);
+      c.el.style.zIndex = ++zTop;
+      wake();
+    });
+    c.el.addEventListener('pointermove', e => {
+      if (!c.dragging) return;
+      const p = local(e);
+      const { W, H } = bounds();
+      c.x = clamp(p.x - c.grab.dx, c.hw, W - c.hw);
+      c.y = clamp(p.y - c.grab.dy, c.hh, H - c.hh);
+      const now = performance.now();
+      c.samples.push({ x: c.x, y: c.y, t: now });
+      c.samples = c.samples.filter(s => now - s.t < 120);
+      wake();
+    });
+    const release = () => {
+      if (!c.dragging) return;
+      c.dragging = false;
+      const s = c.samples, now = performance.now();
+      if (s.length >= 2 && now - s[s.length - 1].t < 100){
+        const f = s[0], l = s[s.length - 1];
+        const dt = (l.t - f.t) / 1000;
+        if (dt > 0.001){
+          c.vx = clamp((l.x - f.x) / dt, -MAX_V, MAX_V);
+          c.vy = clamp((l.y - f.y) / dt, -MAX_V, MAX_V);
+          c.av = clamp(c.vx * 0.003, -10, 10);
+        }
+      }
+      c.samples = [];
+      wake();
+    };
+    c.el.addEventListener('pointerup', release);
+    c.el.addEventListener('pointercancel', release);
+  });
+
+  function impulse(s){
+    for (const c of cards){
+      if (c.dragging) continue;
+      c.vx += (Math.random() - 0.5) * 1500 * s;
+      c.vy -= (600 + Math.random() * 600) * s;
+      c.av += (Math.random() - 0.5) * 12 * s;
+      c.grounded = false;
+    }
+    wake();
+  }
+
+  document.getElementById('shakeBtn').addEventListener('click', () => impulse(1));
+  document.getElementById('resetBtn').addEventListener('click', () => init());
+
+  let lastShake = 0;
+  function onMotion(e){
+    const hasLinear = e.acceleration && e.acceleration.x != null;
+    const a = hasLinear ? e.acceleration : e.accelerationIncludingGravity;
+    if (!a) return;
+    const m = Math.hypot(a.x || 0, a.y || 0, a.z || 0);
+    const limit = hasLinear ? 14 : 22;
+    const now = performance.now();
+    if (m > limit && now - lastShake > 900){ lastShake = now; impulse(0.9); }
+  }
+  const motionBtn = document.getElementById('motionBtn');
+  if (typeof DeviceMotionEvent !== 'undefined'){
+    if (typeof DeviceMotionEvent.requestPermission === 'function'){
+      motionBtn.hidden = false;
+      motionBtn.addEventListener('click', async () => {
+        try {
+          const r = await DeviceMotionEvent.requestPermission();
+          if (r === 'granted'){ window.addEventListener('devicemotion', onMotion); motionBtn.textContent = 'Device shake on'; }
+          else motionBtn.textContent = 'Motion permission denied';
+        } catch (err) { motionBtn.textContent = 'Motion unavailable'; }
+      });
+    } else {
+      window.addEventListener('devicemotion', onMotion);
+    }
+  }
+
+  const io = new IntersectionObserver(entries => {
+    entries.forEach(en => {
+      if (en.isIntersecting){ if (!inited) init(); else wake(); }
+      else running = false;
+    });
+  }, { threshold: 0.15 });
+  io.observe(stage);
+  window.addEventListener('resize', () => { if (inited) wake(); });
+})();
 </script>
 
 </body>
